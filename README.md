@@ -5,7 +5,7 @@ Windows 11 字体渲染工具与 MacType 方案编辑器。
 | 架构 | 安装包 | 渲染后端 |
 | --- | --- | --- |
 | ARM64 | `YeyeType-0.5.5-arm64.msi` | 自带原生 ARM64 后端 |
-| x64 | `YeyeType-0.4.40-x64-Setup.exe` | 复用已安装的 MacType，或安装随包的 [MacType 2025.6.9](https://github.com/snowie2000/mactype/releases/tag/v1.2025.6.9) |
+| x64 | `YeyeType-0.5.5-x64-Setup.exe` | 复用已安装的 MacType，或安装随包的 [MacType 2025.6.9](https://github.com/snowie2000/mactype/releases/tag/v1.2025.6.9) |
 
 ## 从 MacType 迁移
 
