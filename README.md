@@ -6,6 +6,11 @@
 
 Windows 11 字体渲染工具与 MacType 方案编辑器。
 
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="docs/screenshots/zh-tuner-dark.webp">
+  <img src="docs/screenshots/zh-tuner-light.webp" alt="Tuner 中的 GDI 字重调整与 Windows 默认渲染对照" width="100%">
+</picture>
+
 | 架构 | 安装包 | 渲染后端 |
 | --- | --- | --- |
 | ARM64 | `YeyeType-0.5.5-arm64.msi` | 自带原生 ARM64 后端 |
@@ -16,6 +21,14 @@ Windows 11 字体渲染工具与 MacType 方案编辑器。
 **ARM64**　将原方案复制到 `%LOCALAPPDATA%\YeyeType\ini`，在 Wizard 中选用。全局配置为 `%LOCALAPPDATA%\YeyeType\MacType.ini`。`AlternativeFile` 仅支持 `ini\方案名.ini`。
 
 **x64**　直接读写 MacType 原配置，保存前生成 `.bak`。支持 `AlternativeFile` 指向外部 INI。通过 MacType 向导应用更改。单独的 x64 MSI 和 ZIP 只含管理器。
+
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="docs/screenshots/zh-wizard-dark.webp">
+  <img src="docs/screenshots/zh-wizard-light.webp" alt="Wizard 中的方案选择与中英文校样" width="49%">
+</picture> <picture>
+  <source media="(prefers-color-scheme: dark)" srcset="docs/screenshots/zh-rules-dark.webp">
+  <img src="docs/screenshots/zh-rules-light.webp" alt="进程管理器中的全局排除和当前方案规则" width="49%">
+</picture>
 
 ## ARM64 渲染
 

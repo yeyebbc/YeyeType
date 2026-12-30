@@ -6,6 +6,11 @@
 
 Font rendering and MacType profile editing for Windows 11.
 
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="docs/screenshots/en-tuner-dark.webp">
+  <img src="docs/screenshots/en-tuner-light.webp" alt="Tuner comparing a GDI weight adjustment with Windows default rendering" width="100%">
+</picture>
+
 | Architecture | Installer | Rendering engine |
 | --- | --- | --- |
 | ARM64 | `YeyeType-0.5.5-arm64.msi` | YeyeType’s native ARM64 engine |
@@ -16,6 +21,14 @@ Font rendering and MacType profile editing for Windows 11.
 **ARM64** · Copy your profiles to `%LOCALAPPDATA%\YeyeType\ini` and select one in Wizard. Global settings live in `%LOCALAPPDATA%\YeyeType\MacType.ini`. `AlternativeFile` accepts only paths of the form `ini\profile.ini`.
 
 **x64** · YeyeType edits your MacType configuration in place and creates a `.bak` file before saving. `AlternativeFile` can point to an external INI file. Apply changes in the MacType Wizard. The standalone x64 MSI and ZIP contain only the manager.
+
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="docs/screenshots/en-wizard-dark.webp">
+  <img src="docs/screenshots/en-wizard-light.webp" alt="Wizard showing the active profile and sample text in English and Chinese" width="49%">
+</picture> <picture>
+  <source media="(prefers-color-scheme: dark)" srcset="docs/screenshots/en-rules-dark.webp">
+  <img src="docs/screenshots/en-rules-light.webp" alt="Processes showing global and profile-specific exclusions" width="49%">
+</picture>
 
 ## ARM64 rendering
 
