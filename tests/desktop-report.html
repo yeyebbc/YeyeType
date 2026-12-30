@@ -1,0 +1,155 @@
+<!doctype html>
+<html lang="zh-CN">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'">
+<title>YeyeType · Windows 桌面字体实测</title>
+<style>
+:root{color-scheme:light;--fg:#152234;--muted:#4f6172;--line:#c9d4df;--brand:#1f4191;--paper:#fafbfd;--tint:#e8eef9;--active:#1f4191}
+*{box-sizing:border-box}
+body{background:var(--paper);color:var(--fg);margin:0;font:15px/1.55 "Segoe UI Variable","Segoe UI","Microsoft YaHei UI",sans-serif;font-variant-numeric:tabular-nums}
+main{width:min(1064px,100%);margin:auto;padding:24px 32px 48px}
+header,.controls,.sample-line,.heading{display:flex;align-items:center;justify-content:space-between;gap:16px;flex-wrap:wrap}
+header{padding-bottom:16px;border-bottom:1px solid var(--line);font-size:14px;color:var(--muted)}
+.brand{display:flex;align-items:center;gap:10px;font-size:18px;letter-spacing:-.3px;color:var(--fg)}
+.mark{background:var(--brand);color:white;font:bold 23px/32px Georgia,serif;width:32px;display:inline-block;text-align:center;border-radius:7px}
+h1{font-size:clamp(26px,4vw,36px);letter-spacing:-1px;line-height:1.2;margin:30px 0 10px}
+h2{font-size:21px;margin:0}
+p{margin:4px 0;color:var(--muted)}
+.controls{margin:26px 0 15px}
+label{display:flex;align-items:center;gap:10px;font-weight:600}
+input,button,select{accent-color:var(--brand);font:inherit}
+input{width:clamp(112px,22vw,214px);margin:0}
+button,select{background:var(--paper);border:1px solid var(--line);border-radius:5px;padding:6px 12px;cursor:pointer;color:var(--fg)}
+button:hover{border-color:var(--active);background:var(--tint)}
+button[aria-pressed=true]{background:var(--brand);border-color:var(--brand);color:white}
+:focus-visible{outline:3px solid var(--active);outline-offset:3px}
+output{min-width:28px;color:var(--active)}
+.toolbar{display:flex;gap:6px}
+table{border-collapse:collapse;width:100%;text-align:right}
+th,td{padding:12px;border-bottom:1px solid var(--line)}
+th{text-align:right;font-size:14px;font-weight:500;color:var(--muted)}
+th:first-child,td:first-child{text-align:left}
+td:first-child{font-weight:600}
+td:nth-child(3){font-weight:650;color:var(--active)}
+td:last-child,th:last-child{text-align:left;padding-left:8%}
+.heading{margin:32px 0 12px}
+.sample{padding:18px 0 22px;border-top:1px solid var(--line)}
+.sample-line{margin-bottom:12px;gap:4px 14px}
+.sample-line strong{font-size:17px}
+.sample-line span,figcaption{font-size:14px;color:var(--muted)}
+.scroller{overflow-x:auto;scrollbar-color:var(--muted) var(--tint)}
+figure{margin:0;display:grid;grid-template-columns:108px auto;align-items:center;width:max-content;min-width:100%;padding:5px 0}
+canvas{display:block;image-rendering:pixelated;forced-color-adjust:none}
+.stack{display:grid;gap:4px}
+details{padding:14px 0;border-top:1px solid var(--line)}
+summary{cursor:pointer;font-weight:600}
+details p{max-width:78ch;padding:5px 0}
+#failure{color:#a63016}
+@media(max-width:700px){main{padding:16px}header{gap:8px}header span:last-child{font-size:13px}th,td{padding:10px 5px}td:last-child,th:last-child{display:none}td:first-child{white-space:nowrap}th,td{font-size:13px}figure{grid-template-columns:auto;gap:4px}label{font-size:14px}.sample-line span{width:100%}.heading{gap:10px}}
+@media(prefers-color-scheme:dark){:root{--fg:#f1f5fa;--muted:#b4c5d9;--paper:#131a24;--line:#435064;--tint:#1f3148;--active:#a6c6ff}#failure{color:#ff9a86}}
+@media print{main{padding:0}header,.sample,.heading{break-inside:avoid}figure{grid-template-columns:90px auto}.controls input,.toolbar,.heading label{display:none}.scroller{overflow:visible}canvas{max-width:520px}body{background:white;color:black}}
+</style>
+<main>
+<header><strong class="brand"><span class="mark">Y</span>YeyeType</strong><span>Windows 11 ARM64　·　200%　·　2026-12-27</span></header>
+<h1>桌面字体实测</h1>
+<p>同一台显示器，先记录原始文字，再应用 Shell Contrast，最后恢复原值。下表统计每组文字中达到阈值的像素数。</p>
+<div class="controls">
+<label for="cut">绿色通道差值 ≥ <output id="value" for="cut">20</output><input id="cut" type="range" min="1" max="80" value="20"></label>
+<div class="toolbar" role="group" aria-label="快速选择差值阈值"><button type="button" data-v="10">10</button><button type="button" data-v="20" aria-pressed="true">20</button><button type="button" data-v="40">40</button></div>
+</div>
+<table aria-label="同原始显示对比的变化像素数量">
+<thead><tr><th>应用</th><th>取样像素</th><th>应用后</th><th>恢复后</th><th>生效条件</th></tr></thead>
+<tbody id="summary" aria-live="polite"></tbody></table>
+<div class="heading"><h2>原始文字与像素差异</h2>
+<label>查看比例<select id="zoom"><option value="1">原始尺寸</option><option value="2" selected>2 倍</option><option value="3">3 倍</option><option value="4">4 倍</option></select></label></div>
+<p>蓝色标记达到阈值的像素。放大时按整数倍显示。过宽的样本可横向滚动。</p>
+<p id="failure" role="alert"></p>
+<section id="samples"></section>
+<details open><summary>测试方法与限制</summary>
+<p>原始校准为 Gamma 1.20、增强对比度 0.50、灰度对比度 1.00、ClearType 100%、GDI 对比度 1000。测试值依次为 2.20、2.20、2.20、30%、2200。每次试验后均已读回原值。</p>
+<p>对齐同一窗口截图中的文字区域，逐像素计算绿色通道差值的绝对值。区域间空白只用于排版。计数不含图标、选中行或时间。JPEG 压缩与半透明背景会产生小幅差异。开始菜单标签在阈值 10 时有 13 个恢复差异，在 20 时为 0。</p>
+<p>三个程序均使用 Windows 字体校准。像素变化证明显示效果发生变化，无法评价哪种效果更清晰。接入应用的 FreeType 字形渲染需在 Tuner 中另行对比。</p>
+</details>
+<noscript>本地报告需要浏览器启用 JavaScript。</noscript>
+</main>
+<script>
+'use strict';
+const records = /*MEASUREMENTS*/[];
+const actions = ['F5 刷新文件列表','重建开始菜单宿主','新建窗口打开同一文件'];
+const labels = ['原始','应用后','恢复后','应用差异','恢复差异'];
+const el = id => document.getElementById(id);
+const make = (tag, parent, content, cls) => {
+  const result = document.createElement(tag);
+  if (cls) result.className = cls;
+  if (content !== undefined) result.textContent = content;
+  parent.append(result);
+  return result;
+};
+function loadBlock(entry, i) {
+  const tr = make('tr',el('summary'));
+  const total = entry.rows.reduce((n,r) => n+(r.box[2]-r.box[0])*(r.box[3]-r.box[1]),0);
+  const cells = [entry.name,total.toLocaleString('en-US'),'','',actions[i]].map(v=>make('td',tr,v));
+  const section = make('article',el('samples'),undefined,'sample');
+  const title = make('div',section,undefined,'sample-line');
+  make('strong',title,entry.name);
+  make('span',title,actions[i]);
+  const scroller = make('div',section,undefined,'scroller');
+  scroller.tabIndex=0;
+  scroller.setAttribute('aria-label',entry.name+'的像素对照');
+  const rows = entry.rows.map(r=>{
+    const w = r.box[2]-r.box[0], h = r.box[3]-r.box[1];
+    const data = r.pixels.map(p => Uint8Array.from(atob(p), c=>c.charCodeAt(0)));
+    if (data.length!==3 || data.some(d=>d.length!==w*h*3)) throw Error('Bad data');
+    return {w,h,data,canvases:[]};
+  });
+  for (const label of labels) {
+    const figure=make('figure',scroller);
+    make('figcaption',figure,label);
+    const stack=make('div',figure,undefined,'stack');
+    for (const r of rows) {
+      const c=make('canvas',stack);
+      c.width=r.w; c.height=r.h;
+      c.setAttribute('aria-label',entry.name+' · '+label);
+      r.canvases.push(c);
+    }
+  }
+  return (cut,zoom) => {
+    const counts = [0,0];
+    for(const r of rows) r.canvases.forEach((c,k)=>{
+      c.style.width=r.w*zoom+'px';
+      const ctx=c.getContext('2d',{alpha:false}), img=ctx.createImageData(r.w,r.h);
+      for(let p=0;p<r.w*r.h;p++){
+        const n=p*3,j=p*4;
+        if(k<3) {
+          for(let i=0;i<3;i++) img.data[j+i]=r.data[k][n+i];
+        } else {
+          const diff=Math.abs(r.data[k-2][n+1]-r.data[0][n+1]);
+          const mark=diff>=cut;
+          if(mark) counts[k-3]++;
+          img.data[j]=mark?26:235; img.data[j+1]=mark?65:239; img.data[j+2]=mark?145:245;
+        }
+        img.data[j+3]=255;
+      }
+      ctx.putImageData(img,0,0);
+    });
+    counts.forEach((n,i)=>cells[i+2].textContent=n.toLocaleString('en-US'));
+  };
+}
+try {
+  if (records.length!==3) throw Error('No data');
+  const blocks=records.map(loadBlock);
+  if (matchMedia('(max-width:700px)').matches) el('zoom').value='1';
+  function update(){
+    const cut=Number(el('cut').value), zoom=Number(el('zoom').value);
+    el('value').textContent=String(cut);
+    document.querySelectorAll('button[data-v]').forEach(b=>b.setAttribute('aria-pressed', String(Number(b.dataset.v)===cut)));
+    blocks.forEach(draw=>draw(cut,zoom));
+  }
+  el('cut').oninput=update;
+  el('zoom').onchange=update;
+  document.querySelectorAll('button[data-v]').forEach(b=>b.onclick=()=>{el('cut').value=b.dataset.v;update()});
+  update();
+} catch (e) { el('failure').textContent='未能读取实测数据。请打开已生成的桌面实测报告。' }
+</script>
+</html>

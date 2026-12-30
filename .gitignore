@@ -1,0 +1,7 @@
+build*/
+.memsearch/
+.vs/
+*.user
+packages/
+.workbuddy/
+.codex/CURRENT_TASK.md

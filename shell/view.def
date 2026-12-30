@@ -1,0 +1,4 @@
+LIBRARY YeyeFolder
+EXPORTS
+  DllCanUnloadNow PRIVATE
+  DllGetClassObject PRIVATE

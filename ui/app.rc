@@ -1,0 +1,36 @@
+// SPDX-License-Identifier: GPL-3.0-only
+#include <windows.h>
+#define YY_VERSION 0,5,2,0
+#define YY_VERSION_TEXT "0.5.2"
+101 ICON "YeyeType.ico"
+VS_VERSION_INFO VERSIONINFO
+  FILEVERSION YY_VERSION
+  PRODUCTVERSION YY_VERSION
+  FILEFLAGSMASK 0x3fL
+  FILEFLAGS 0x0L
+  FILEOS VOS_NT_WINDOWS32
+  FILETYPE VFT_APP
+BEGIN
+  BLOCK "StringFileInfo"
+  BEGIN
+    BLOCK "040904B0"
+    BEGIN
+      VALUE "CompanyName", "YeyeType"
+#ifdef YY_MACTYPE_X64
+      VALUE "FileDescription", "YeyeType for Windows 11 x64 - MacType"
+#else
+      VALUE "FileDescription", "YeyeType for Windows 11 ARM64"
+#endif
+      VALUE "FileVersion", YY_VERSION_TEXT
+      VALUE "InternalName", "YeyeType"
+      VALUE "OriginalFilename", "YeyeType.exe"
+      VALUE "ProductName", "YeyeType"
+      VALUE "ProductVersion", YY_VERSION_TEXT
+      VALUE "LegalCopyright", "YeyeType contributors. GPL-3.0-only."
+    END
+  END
+  BLOCK "VarFileInfo"
+  BEGIN
+    VALUE "Translation", 0x0409, 1200
+  END
+END

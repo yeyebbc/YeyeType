@@ -1,0 +1,27 @@
+#include <windows.h>
+1 ICON "@CMAKE_CURRENT_SOURCE_DIR@/../../ui/YeyeType.ico"
+101 RCDATA "@MACTYPE@"
+102 RCDATA "@MANAGER@"
+// Ensure a rebuilt package also invalidates MSBuild's resource output.
+// @MANAGER_HASH@
+VS_VERSION_INFO VERSIONINFO
+ FILEVERSION @VERSION_FIELDS@,0
+ PRODUCTVERSION @VERSION_FIELDS@,0
+ FILETYPE VFT_APP
+BEGIN
+ BLOCK "StringFileInfo"
+ BEGIN
+  BLOCK "040904B0"
+  BEGIN
+   VALUE "CompanyName", "YeyeType"
+   VALUE "ProductName", "YeyeType x64 Setup"
+   VALUE "FileDescription", "YeyeType x64 and MacType offline setup"
+   VALUE "ProductVersion", "@MANAGER_VERSION@"
+   VALUE "FileVersion", "@MANAGER_VERSION@"
+  END
+ END
+ BLOCK "VarFileInfo"
+ BEGIN
+  VALUE "Translation", 0x0409, 1200
+ END
+END

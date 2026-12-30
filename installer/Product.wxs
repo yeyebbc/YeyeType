@@ -1,0 +1,41 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- SPDX-License-Identifier: GPL-3.0-only -->
+<Wix xmlns="http://schemas.microsoft.com/wix/2006/wi">
+  <!-- A major upgrade needs a new ProductCode. Let candle generate one for
+       every build; UpgradeCode stays stable so FindRelatedProducts can remove
+       the previously installed version. -->
+  <Product Id="*" UpgradeCode="e659f60c-efa0-4ca8-bdbf-718b41e0ed8a"
+           Name="YeyeType" Manufacturer="YeyeType" Version="0.5.2" Language="1033">
+    <Package InstallerVersion="500" InstallScope="perUser" InstallPrivileges="limited"
+             Description="YeyeType for Windows 11 ARM64" Compressed="yes"/>
+    <MediaTemplate EmbedCab="yes" CompressionLevel="mszip"/>
+    <!-- Bump Version for every release. Id="*" supplies the new ProductCode
+         that a major upgrade needs; UpgradeCode never changes. -->
+    <MajorUpgrade Schedule="afterInstallInitialize"
+                  DowngradeErrorMessage="A more recent version of YeyeType is installed."/>
+    <Property Id="ARPNOMODIFY" Value="1"/>
+    <Icon Id="AppIcon.exe" SourceFile="$(var.ManagerExe)"/>
+    <Property Id="ARPPRODUCTICON" Value="AppIcon.exe"/>
+    <Property Id="ARPINSTALLLOCATION" Secure="yes"/>
+    <SetProperty Id="ARPINSTALLLOCATION" Value="[AppDir]" After="CostFinalize"/>
+    <!-- Interactive installs and repairs open the manager after the
+         transaction commits. Quiet installs (used by MSI tests and
+         deployment) and uninstalls stay silent. The FileKey placeholder is
+         replaced with the generated YeyeType.exe ID. -->
+    <CustomAction Id="LaunchYeyeType" FileKey="__LAUNCH_FILE_ID__" ExeCommand="" Return="asyncNoWait"/>
+    <InstallExecuteSequence>
+      <Custom Action="LaunchYeyeType" After="InstallFinalize">NOT REMOVE AND UILevel = 5</Custom>
+    </InstallExecuteSequence>
+    <Directory Id="TARGETDIR" Name="SourceDir">
+      <Directory Id="ProgramMenuFolder"/>
+      <Directory Id="LocalAppDataFolder">
+        <Directory Id="AppDir" Name="YeyeType.App">
+          <!-- PAYLOAD -->
+        </Directory>
+      </Directory>
+    </Directory>
+    <Feature Id="YeyeType" Title="YeyeType" Level="1">
+      <!-- FILES -->
+    </Feature>
+  </Product>
+</Wix>
