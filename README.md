@@ -1,5 +1,9 @@
 # YeyeType
 
+> **免责声明**　本项目由 6.3 Astra + DeepSeek V4.1 Flash 构建，是 100% 的 AI Slop。使用风险请自行承担。
+
+简体中文 · [English](README.en.md)
+
 Windows 11 字体渲染工具与 MacType 方案编辑器。
 
 | 架构 | 安装包 | 渲染后端 |
