@@ -1,7 +1,44 @@
+# Build output and dependencies
 build*/
-.memsearch/
-.vs/
-*.user
 packages/
+.vs/
+.vscode/
+.idea/
+*.user
+*.suo
+*.userosscache
+
+# Local agent / diagnostic state
 .workbuddy/
+.memsearch/
 .codex/CURRENT_TASK.md
+*.log
+*.tmp
+*.bak
+*.orig
+*.rej
+*.swp
+*~
+.DS_Store
+Thumbs.db
+
+# Secrets, credentials, signing keys
+.env
+.env.*
+*.pem
+*.key
+*.pfx
+*.p12
+*.snk
+*.cer
+*.crt
+*.jks
+*.keystore
+*.ovpn
+*.kdbx
+*.db
+*.sqlite
+*.sqlite3
+*credentials*
+*secret*
+*token*
