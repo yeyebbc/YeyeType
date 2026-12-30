@@ -67,7 +67,21 @@ Chrome Dev 162 ARM64 在独立测试配置下显示了目标字体。默认配�
 | 0.5.2 默认配置复查 | 开始菜单启动的进程已加载，实际窗口属于另一个受 Chrome Process Isolation 限制的进程，后者访问被拒绝，仍用系统字体 | 优先核对窗口 PID。独立配置的成功不能推断默认配置成功 |
 | 网页与 Electron | Chrome Dev 及 ChatGPT Electron 159 的实测 renderer 受签名和镜像加载策略限制 | 标签栏测试不能代表网页正文。保留进程保护 |
 
-复测时记录版本、架构、配置类型、窗口 PID、活动 INI 和字体安装情况。使用 [README 的只读诊断](README.md#chrome-标签栏排查) 对照进程状态。固定显示缩放与标题，分别保留首次出现、新开标签和页面正文的结果。若窗口进程受限，将其记为受限，单独记录启动进程的状态。
+复测时记录版本、架构、配置类型、窗口 PID、活动 INI 和字体安装情况。固定显示缩放与标题，分别保留首次出现、新开标签和页面正文的结果。若窗口进程受限，将其记为受限，单独记录启动进程的状态。
+
+### Chrome 标签栏排查
+
+Chrome 的启动进程、窗口进程和网页渲染进程可能不同。标签栏字体取决于窗口进程。进程隔离可能限制访问，已排版的标题也可能保留缓存字形。
+
+在 ARM64 安装目录运行只读检查，按窗口 PID 对照结果。
+
+```powershell
+Get-Process -Name chrome | Where-Object { $_.MainWindowHandle -ne 0 } | Select-Object Id, MainWindowTitle
+./YeyeLoader.exe --once --verbose --list --dry-run
+./YeyeLoader.exe --status
+```
+
+`native`、`restricted`、`loaded` 分别表示架构匹配、访问受限和组件已加载。`--status` 只列出能读取共享状态的进程。`glyphs` 统计 GDI 的 FreeType 字形，`dwRuns` 统计 DirectWrite 字形分析调用。两者都不记录实际回落字体。
 
 ### ARM64 回归依据
 

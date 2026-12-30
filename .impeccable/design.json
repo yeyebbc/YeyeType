@@ -1,0 +1,92 @@
+{
+  "schemaVersion": 2,
+  "generatedAt": "2026-12-30T14:01:57.0047289Z",
+  "title": "Design System: YeyeType",
+  "extensions": {
+    "colorMeta": {
+      "dark-paper": {
+        "displayName": "深色校样",
+        "role": "neutral"
+      },
+      "dark-ink": {
+        "displayName": "深色校样文字",
+        "role": "neutral"
+      },
+      "sky": {
+        "displayName": "深色主题强调色",
+        "role": "primary"
+      },
+      "ink": {
+        "displayName": "白底校样文字",
+        "role": "neutral"
+      },
+      "light-blue": {
+        "displayName": "浅色主题强调色",
+        "role": "primary"
+      },
+      "navy": {
+        "displayName": "浅色主题链接",
+        "role": "primary"
+      },
+      "paper": {
+        "displayName": "白底校样",
+        "role": "neutral"
+      }
+    },
+    "typographyMeta": {
+      "preview-heading": {
+        "purpose": "与渲染方式选项卡同排",
+        "displayName": "预览设置"
+      },
+      "proof-label": {
+        "purpose": "Windows 默认、当前调整",
+        "displayName": "校样标签"
+      }
+    },
+    "breakpoints": [
+      {
+        "name": "标题栏可用宽度",
+        "value": "590px"
+      },
+      {
+        "name": "Tuner 页面高度",
+        "value": "570px"
+      },
+      {
+        "name": "SampleMetrics 可用宽度",
+        "value": "480px"
+      }
+    ],
+    "motion": [
+      {
+        "value": "1800ms",
+        "name": "方案名停留",
+        "purpose": "溢出时在两端停留"
+      },
+      {
+        "value": "32 DIP/s",
+        "name": "方案名横滚",
+        "purpose": "系统允许动画时匀速往返"
+      }
+    ]
+  },
+  "components": [],
+  "narrative": {
+    "overview": "Windows 11 原生桌面工具，采用 Operate 模式。用 WinUI 3 控件编辑方案，用不透明校样比较字形。界面主题、强调色和窗后内容都不应改变校样。",
+    "dos": [
+      "保留 Tab 焦点、空格勾选，以及改名时的 Enter 确认和 Esc 取消。图标按钮提供可访问名称，步进按钮名称包含目标参数。",
+      "用中英文长标签检查窄窗口。用浅色、深色和高对比度检查状态与校样边界。",
+      "使用 [桌面测试](DESKTOP-TEST.md) 验证真实窗口材质、菜单和待机回收。"
+    ],
+    "donts": [
+      "不缩放字形位图来适配列宽，不让窗后材质或滚动模糊覆盖校样。",
+      "不在标题、按钮或状态旁重复解释。空状态与错误信息使用短标签。",
+      "不用 FreeType 自绘托盘文字，不因打开托盘菜单恢复主窗口刷新。"
+    ]
+  },
+  "designMdFingerprint": {
+    "algorithm": "sha256",
+    "normalization": "lf-v1",
+    "digest": "019fd143f812010e1a1a4659f3e28503de2e1d6bc3e19a42ce5db8f0fde01304"
+  }
+}
