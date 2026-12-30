@@ -44,7 +44,9 @@ FallbackCJK=Sarasa UI TC
 
 ### Chrome 标签栏排查
 
-**先确认实际拥有窗口的进程。** Chrome Dev 162 ARM64 的独立测试配置成功显示 Sarasa，但该机默认配置启用了进程隔离，启动进程和窗口进程分离，窗口进程受限。仅看到一个 `chrome.exe` 显示 `active=1` 不能证明标签栏已改变。网页正文由 renderer 绘制，测试中的 renderer 同样受限。保持浏览器安全设置。
+**先确认实际拥有窗口的进程。** Chrome 的启动进程与窗口进程可能不同。仅看到一个 `chrome.exe` 显示 `active=1` 不能证明标签栏已改变。网页正文由独立的 renderer 绘制。
+
+0.5.2 发布时，Chrome Dev 162 ARM64 的独立测试配置成功显示 Sarasa，默认配置的窗口进程受隔离保护。用户随后反馈，在进程隔离未启用的环境下，默认配置的 Chrome 界面也已实现字体替换。请保留浏览器安全设置。
 
 在 ARM64 安装或解压目录用 PowerShell 只读检查，按 PID 对照结果。
 
@@ -56,7 +58,7 @@ Get-Process -Name chrome | Where-Object { $_.MainWindowHandle -ne 0 } | Select-O
 
 - `native`、`restricted`、`loaded` 描述架构、访问限制和加载状态。`restricted=1` 不能单独判定是哪一种保护机制。
 - `--status` 只列出已加载且可读取共享状态的进程。`active`、`dwrite` 和方案名帮助核对渲染路径，`glyphs` 只计 GDI 的 FreeType 字形。状态里没有具体的回落字体名。
-- 对能接入的进程，可用混合标题 `Hello 中文测试 日本語 한국어` 比较首帧和新标签。分开验证标签标题与网页正文。
+- 用混合标题 `Hello 中文测试 日本語 한국어` 分别检查新标签与重新排版后的标题。可注入的 Chromium 浏览器主进程通常在首个窗口创建时即被接入；受保护进程或极端时序下首次绘制可能沿用系统字体，已缓存的文字可能保留原字形。网页正文单独验证。
 
 ### 文字阴影
 
@@ -77,7 +79,9 @@ Individual 使用 HintingMode、AntiAliasMode、NormalWeight、BoldWeight、Ital
 
 ### 第三方进程渲染
 
-YeyeType 启动时在同目录拉起 `YeyeLoader.exe --loop`。加载器按 `MacType.ini` 的 `[YeyeType]` 开关、加载模式与 `Policy` 的分层名单筛选进程，只处理原生 ARM64、非保护、允许扩展点的进程；`UnloadDll`、`ExcludeModule` 和允许名单的语义与原版一致。命中后用远程 `LoadLibraryW` 装入 `YeyeHook.dll`。0.5.2 的常驻模式增加了 Chromium 浏览器主进程的早期检查，减少首帧先按系统字体排版的情况。快速检查和周期扫描共用进程规则，带 `--type=` 的辅助进程只参加周期扫描。进程限制仍然有效。
+YeyeType 启动时在同目录拉起 `YeyeLoader.exe --loop`。加载器按 `MacType.ini` 的 `[YeyeType]` 开关、加载模式与 `Policy` 的分层名单筛选进程，只处理原生 ARM64、非保护、允许扩展点的进程。`UnloadDll`、`ExcludeModule` 和允许名单的语义与原版一致。
+
+加载器不再轮询 PID。它用系统窗口创建通知（`SetWinEventHook`）被动唤醒：Chromium 主程序创建首个窗口时，按同一套分层名单检查并注入仍在内存中的 `YeyeHook.dll`，不导入 `EnumProcesses`；带 `--type=` 的 renderer/GPU/utility/crashpad 辅助进程只参加常规扫描。监听线程平时阻塞等待通知，不消耗 CPU。常规扫描保持不变，每轮结束后等待 700 ms，负责已有进程、名单变更和未触发窗口通知的场景，实际间隔还包括扫描耗时；刷新和停止信号可提前结束等待。首次绘制是否已用上替换字体取决于注入与浏览器首次排版的时序，不保证每次都在首帧前完成。
 
 DLL 不修改任何程序文件：它按原版 hooklist 写入 16 字节 ARM64 LDR-literal 跳转接管 `gdi32` / `gdi32full` 的文本出口 `ExtTextOutW/A`、`TextOutW/A`（ANSI 入口按代码页转 Unicode 并映射 DBCS `lpDx`）。在 ARM64 上 `user32!DrawTextW/ExW` 不经过这些导出：内存 DC 直接调用 `win32u!NtGdiExtTextOutW` 系统调用存根，窗口 DC 交给 GDI 批处理再下发内核。因此 DLL 还把该存根首条 `svc` 改成跳转到就近转发页（保留未改动的存根副本用于直通），并用线程局部重入标志区分自己绘制的嵌套输出；这样 `DrawTextW/ExW`（含 Uniscribe 输出的 `ETO_GLYPH_INDEX` 字形索引串，索引直接送 FreeType）与控件、菜单文本都进入同一渲染路径。渲染时先读回目标 DC 的背景，再用同一套定制 FreeType、`Individual` 覆盖、字重斜度和阴影设置绘制字形，最后贴回 DC。字体创建 `CreateFontIndirectW/ExW`、`CreateFontW` 按 `ForceChangeFont` 与 `FontSubstitutes` 改写 `LOGFONTW` 并通过 `GetObjectW/A`、`GetTextFaceW/A`、`GetTextFaceAliasW`、`GetFontData`（`name` 表）向应用隐藏替换；`GetStockObject(DEFAULT_GUI_FONT)` 返回替换后的 GUI 字体。`GetGlyphOutlineW/A` 按 `[Experimental] ClipBoxFix`（默认开启）修正度量裁剪框；`BeginPath`/`EndPath`/`AbortPath` 标记路径录制 DC，避免 FreeType 干扰 `TextOut` 转入路径；`RemoveFontResourceExW` 失效 FreeType face 缓存；`CreateCompatibleDC`/`DeleteDC`/`GetDC`/`ReleaseDC` 维护原版的 DC 关系表。字体创建标记 `lfClipPrecision=0xA8` 的内部字体直通不替换。Windows 11 资源管理器的文件列表（DirectUI `UIItemsView`）在 `GM_ADVANCED` 的 DC 上以 `ETO_GLYPH_INDEX` 输出文本，并用世界变换做条目局部缓存的平移（悬停与选中高亮重绘也是这种形态）：钩子接受线性部分为单位矩阵的平移变换，把平移计入设备像素，并在 `BitBlt` 读回与 `SetDIBitsToDevice` 写回前临时把世界变换还原为单位矩阵（否则 GDI 会对设备像素坐标再变换一次）。Windows 11 桌面图标标签画在 32 位透明 DIB 上（背景与 Alpha 均为 0，桌面合成时再与壁纸叠加），而 GDI 的 `OPAQUE` 背景填充和文字输出只改 RGB、不碰 Alpha：钩子在填充不透明文字单元时保留读回的 Alpha 字节，避免把透明单元写成不透明黑底（否则每个图标标签下会出现黑块）。缩放、旋转、切变、`ETO_PDY`、打印、复杂排版等无法可靠表示的路径则调用原函数，不丢字。系统导出为 ARM64X 跳转桩时优先落到真实实现体（`gdi32full`）再安装钩子。
 
@@ -107,6 +111,8 @@ DirectWrite 与 Direct2D 共用 `[DirectWrite]` 参数。模式 6 在 DirectWrit
 从 0.5.1 起，打包脚本读取管理器 EXE 的 ProductVersion 生成文件名与 MSI 版本。ARM64 产物按版本写入 `build-ms/releases/<版本>/`：`YeyeType-<版本>-arm64.msi`、`YeyeType-<版本>-arm64.zip` 与对应 `.sha256`。`build-ms` 根目录不再保留安装包副本。
 
 构建脚本使用固定版本的 Windows App SDK 和 FreeType。CTest 校验渲染、通道、阴影、混合文字、原生菜单、方案、语言、恢复、注入分层名单，以及实际 hook 安装与远程注入（hook、remote 两项使用隔离配置和专用测试进程，不影响正在运行的程序）。WinUI 自检使用独立目录，截图保存在 build-ms/app/check。可选的 MenuTest.exe 以 profiles 目录及 --popup 参数实际显示短时菜单并报告绘制统计。
+
+ARM64 构建后可单独运行 `./tests/loader-idle.ps1`。它核对旧的 PID 轮询依赖已移除、窗口创建通知钩子已导入，并在禁用渲染、不带 Hook DLL 的临时目录内验证就绪、空闲、刷新和停止。该测试只覆盖加载器生命周期；浏览器字形和实际待机功耗需另测，Chrome 首帧实测脚本位于构建探针目录。
 
 窗口实测可用 `YeyeType.exe --window-test` 在工作目录的 `window-check` 下打开独立配置，不占用正常实例和托盘。离屏 XAML 截图不含桌面合成层。需要验证真实透光时，在已构建的测试副本中用 MSBuild 添加 `/p:AcrylicProbe=true` 重新编译 `ui/YeyeType.vcxproj`，再运行同一命令。保持桌面解锁、透明效果开启且窗口位于前台。测试会移动自己的窗口，经过固定底板的蓝色与橙色区域，用 Windows Graphics Capture 读取自身窗口，记录 `window-check/acrylic.txt` 和对照图。常规发行构建不包含该抓帧代码。
 

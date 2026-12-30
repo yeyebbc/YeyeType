@@ -5,10 +5,7 @@
 #include "inject.hpp"
 #include "inject_win.hpp"
 #include "service_state.hpp"
-#include <algorithm>
-#include <atomic>
 #include <cstdio>
-#include <iterator>
 #include <string>
 #include <string_view>
 #include <vector>
@@ -55,11 +52,9 @@ struct Settings {
 
 // Chromium helper processes (renderer, GPU, utility, crashpad) carry --type=
 // and are restricted by their parent's process policies shortly after
-// creation. A birth-time injection would race ahead of those policies and
-// break the browser's own hardening and startup; leave them to the full sweep
-// (which sees the finished policies and skips them). Only browser UI
-// processes need the early path: the tab strip is rasterized before the
-// periodic sweep would arrive.
+// creation. Since the window-create signal may fire for such a process too,
+// keep the same command-line guard the retired polling path used. The regular
+// sweep remains the authority for every other process.
 bool chromiumBrowser(const S &name) {
   return name == L"chrome.exe" || name == L"msedge.exe" ||
          name == L"brave.exe" || name == L"vivaldi.exe" ||
@@ -90,8 +85,7 @@ bool chromiumHelper(HANDLE process) {
                               buffer.data(), size, &needed);
     if (status == 0) {
       const auto *text = reinterpret_cast<const UnicodeString *>(buffer.data());
-      if (!text->buffer ||
-          text->length > size - sizeof(UnicodeString))
+      if (!text->buffer || text->length > size - sizeof(UnicodeString))
         return false;
       const std::wstring_view command(text->buffer,
                                       text->length / sizeof(wchar_t));
@@ -106,75 +100,95 @@ bool chromiumHelper(HANDLE process) {
   return false;
 }
 
-// Browser UI text layouts such as Chrome's tab strip are rasterized almost
-// immediately after process creation; a full periodic sweep (hundreds of
-// milliseconds) arrives too late and the cached title keeps the native
-// fallback font. Poll the much cheaper process id list and inject newly born
-// eligible processes before their first frame. The full sweep remains the
-// authority for existing processes, rule changes, and retirements.
-void watchNew(const fs::path &dir, const fs::path &dll,
-              std::atomic<bool> &stop) {
-  auto readPids = [](std::vector<DWORD> &out) {
-    out.resize(4096);
-    DWORD needed = 0;
-    if (!EnumProcesses(out.data(), DWORD(out.size() * sizeof(DWORD)),
-                       &needed))
-      return false;
-    out.resize(needed / sizeof(DWORD));
-    std::sort(out.begin(), out.end());
-    out.erase(std::unique(out.begin(), out.end()), out.end());
-    return true;
-  };
-  std::vector<DWORD> seen;
-  if (!readPids(seen))
+struct EventProbe {
+  const fs::path *dir = nullptr;
+  const fs::path *dll = nullptr;
+};
+EventProbe g_probe;
+
+// Injected from the system window-create notification. Chromium browser UI
+// layouts (the tab strip first) are rasterized soon after the first window
+// appears; this avoids waiting for the periodic sweep without a polling
+// thread or PID enumeration.
+void inspectWindowProcess(DWORD pid) {
+  if (!g_probe.dir || !g_probe.dll || !pid ||
+      pid == GetCurrentProcessId())
     return;
-  std::vector<DWORD> now, born;
-  while (!stop.load(std::memory_order_relaxed)) {
-    if (readPids(now)) {
-      born.clear();
-      std::set_difference(now.begin(), now.end(), seen.begin(), seen.end(),
-                          std::back_inserter(born));
-      if (!born.empty()) {
-        for (DWORD pid : born) {
-          if (stop.load(std::memory_order_relaxed))
-            break;
-          if (pid == GetCurrentProcessId())
-            continue;
-          Handle process{OpenProcess(
-              PROCESS_QUERY_INFORMATION | PROCESS_QUERY_LIMITED_INFORMATION |
-                  PROCESS_VM_READ,
-              FALSE, pid)};
-          if (!process.h || limitOf(process.h) != Limit::None)
-            continue;
-          wchar_t path[32768]{};
-          DWORD length = DWORD(std::size(path));
-          if (!QueryFullProcessImageNameW(process.h, 0, path, &length))
-            continue;
-          auto name = key(fs::path(path).filename().wstring());
-          if (!chromiumBrowser(name))
-            continue;
-          if (chromiumHelper(process.h))
-            continue;
-          Settings settings;
-          try {
-            settings = Settings::read(dir);
-          } catch (const std::exception &) {
-            continue;
-          }
-          if (!settings.on)
-            continue;
-          std::vector<Host> one;
-          one.push_back({pid, std::move(name), true, false, false});
-          auto targets =
-              plan(one, settings.global, settings.profile, settings.on);
-          if (!targets.empty() && targets[0].step == Step::Inject)
-            inject::inject(pid, dll);
-        }
-        seen = now;
-      }
-    }
-    Sleep(5);
+  Handle process{OpenProcess(PROCESS_QUERY_INFORMATION |
+                                 PROCESS_QUERY_LIMITED_INFORMATION |
+                                 PROCESS_VM_READ,
+                             FALSE, pid)};
+  if (!process.h || limitOf(process.h) != Limit::None)
+    return;
+  wchar_t path[32768]{};
+  DWORD length = DWORD(32768);
+  if (!QueryFullProcessImageNameW(process.h, 0, path, &length))
+    return;
+  auto name = key(fs::path(path).filename().wstring());
+  if (!chromiumBrowser(name) || chromiumHelper(process.h) ||
+      loaded(process.h))
+    return;
+  try {
+    Settings settings = Settings::read(*g_probe.dir);
+    if (!settings.on)
+      return;
+    std::vector<Host> one;
+    one.push_back({pid, std::move(name), true, false, false});
+    auto targets = plan(one, settings.global, settings.profile, settings.on);
+    if (!targets.empty() && targets[0].step == Step::Inject)
+      inject::inject(pid, *g_probe.dll);
+  } catch (const std::exception &) {
   }
+}
+
+void CALLBACK onWindowCreated(HWINEVENTHOOK, DWORD event, HWND hwnd,
+                              LONG idObject, LONG, DWORD, DWORD) {
+  if (event != EVENT_OBJECT_CREATE || idObject != OBJID_WINDOW || !hwnd)
+    return;
+  DWORD pid = 0;
+  if (GetWindowThreadProcessId(hwnd, &pid) && pid)
+    inspectWindowProcess(pid);
+}
+
+struct WatchCtx {
+  const fs::path *dir;
+  const fs::path *dll;
+  HANDLE stop;
+  HANDLE ready;
+};
+
+// The sweeps can take tens of milliseconds; pumping window events on a
+// separate idle thread keeps window-create handling immediate. The thread
+// blocks on the stop event otherwise and performs no polling.
+DWORD WINAPI watchEvents(LPVOID param) {
+  const auto *ctx = static_cast<const WatchCtx *>(param);
+  g_probe = {ctx->dir, ctx->dll};
+  MSG warm{};
+  PeekMessageW(&warm, nullptr, 0, 0, PM_NOREMOVE);
+  const HWINEVENTHOOK hook =
+      SetWinEventHook(EVENT_OBJECT_CREATE, EVENT_OBJECT_CREATE, nullptr,
+                      onWindowCreated, 0, 0,
+                      WINEVENT_OUTOFCONTEXT | WINEVENT_SKIPOWNPROCESS);
+  if (ctx->ready)
+    SetEvent(ctx->ready);
+  if (!hook) {
+    g_probe = {};
+    return 0;
+  }
+  for (;;) {
+    const DWORD r =
+        MsgWaitForMultipleObjects(1, &ctx->stop, FALSE, INFINITE, QS_ALLINPUT);
+    if (r == WAIT_OBJECT_0 || r == WAIT_FAILED)
+      break;
+    MSG msg;
+    while (PeekMessageW(&msg, nullptr, 0, 0, PM_REMOVE)) {
+      TranslateMessage(&msg);
+      DispatchMessageW(&msg);
+    }
+  }
+  UnhookWinEvent(hook);
+  g_probe = {};
+  return 0;
 }
 
 unsigned sweep(const fs::path &dir, bool verbose, bool list = false,
@@ -308,20 +322,15 @@ int wmain(int argc, wchar_t **argv) {
   ResetEvent(events.stop.h);
   SetEvent(events.ready.h);
   const auto dll = hookPath();
-  std::atomic<bool> watchStop{false};
-  struct WatchCtx {
-    const fs::path *dir;
-    const fs::path *dll;
-    std::atomic<bool> *stop;
-  } watchCtx{&dir, &dll, &watchStop};
-  HANDLE watchThread = nullptr;
+  HANDLE watcher = nullptr;
+  HANDLE ready = nullptr;
+  WatchCtx watchCtx{};
   if (!dll.empty() && fs::exists(dll)) {
-    auto body = [](LPVOID param) -> DWORD {
-      const auto *ctx = static_cast<const WatchCtx *>(param);
-      watchNew(*ctx->dir, *ctx->dll, *ctx->stop);
-      return 0;
-    };
-    watchThread = CreateThread(nullptr, 0, body, &watchCtx, 0, nullptr);
+    ready = CreateEventW(nullptr, TRUE, FALSE, nullptr);
+    watchCtx = {&dir, &dll, events.stop.h, ready};
+    watcher = CreateThread(nullptr, 0, watchEvents, &watchCtx, 0, nullptr);
+    if (watcher && ready)
+      WaitForSingleObject(ready, 500);
   }
   HANDLE waits[2]{events.stop.h, events.sweep.h};
   for (;;) {
@@ -332,11 +341,12 @@ int wmain(int argc, wchar_t **argv) {
     if (signalled == WAIT_FAILED)
       Sleep(700);
   }
-  watchStop.store(true, std::memory_order_relaxed);
-  if (watchThread) {
-    WaitForSingleObject(watchThread, 5000);
-    CloseHandle(watchThread);
+  if (watcher) {
+    WaitForSingleObject(watcher, 3000);
+    CloseHandle(watcher);
   }
+  if (ready)
+    CloseHandle(ready);
   ResetEvent(events.stop.h);
   ResetEvent(events.ready.h);
   return 0;
