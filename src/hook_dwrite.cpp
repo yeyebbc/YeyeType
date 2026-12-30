@@ -49,6 +49,8 @@ using FaceRefCreateSimFn = HRESULT(STDMETHODCALLTYPE *)(
     IDWriteFontFaceReference *, DWRITE_FONT_SIMULATIONS, IDWriteFontFace3 **);
 using GetSystemFontFallbackFn = HRESULT(STDMETHODCALLTYPE *)(IDWriteFactory2 *,
                                                              IDWriteFontFallback **);
+using AddMappingsFn = HRESULT(STDMETHODCALLTYPE *)(IDWriteFontFallbackBuilder *,
+                                                   IDWriteFontFallback *);
 
 Hook<CreateFactory> createFactory;
 Hook<CreateGlyphRunAnalysis1> glyphRunAnalysis1;
@@ -63,8 +65,11 @@ Hook<CreateFontFaceFn> createFontFaceHook;
 Hook<FaceRefCreateFaceFn> faceRefCreateHook;
 Hook<FaceRefCreateSimFn> faceRefCreateSimHook;
 Hook<GetSystemFontFallbackFn> getSystemFontFallback;
+Hook<AddMappingsFn> addMappingsHook;
 HRESULT STDMETHODCALLTYPE detourGetSystemFontFallback(
     IDWriteFactory2 *self, IDWriteFontFallback **out);
+HRESULT STDMETHODCALLTYPE detourAddMappings(IDWriteFontFallbackBuilder *self,
+                                            IDWriteFontFallback *fallback);
 
 // IDWriteFont: CreateFontFace (13); IDWriteFont3: CreateFontFace (19);
 // IDWriteFontFaceReference: CreateFontFace (3), ...WithSimulations (4).
@@ -79,6 +84,8 @@ constexpr size_t slotFaceRefCreate = 3, slotFaceRefCreateSim = 4;
 // IDWriteBitmapRenderTarget: DrawGlyphRun (3).
 constexpr size_t slotCreateTextFormat = 15, slotGetGdiInterop = 17;
 constexpr size_t slotGetSystemFontFallback = 26;
+// IDWriteFontFallbackBuilder: AddMappings (4).
+constexpr size_t slotBuilderAddMappings = 4;
 constexpr size_t slotGlyphRun1 = 23, slotGlyphRun2 = 30, slotGlyphRun3 = 31;
 constexpr size_t slotBlend = 5, slotGdiTarget = 7, slotBitmapDraw = 3;
 // MacType's epsilon to disable pixel alignment through the transform.
@@ -680,6 +687,21 @@ void attachFactoryHooks(IUnknown *unknown) {
                        slot(v2, slotGetSystemFontFallback)),
                    detourGetSystemFontFallback))
       ++slots;
+    // Native IDWriteFontFallbackBuilder::AddMappings assumes it receives a
+    // DWrite fallback object and reads its implementation fields directly.
+    // Unwrap our MapCharacters wrapper before it reaches that code.
+    if (v2 && !addMappingsHook.installed) {
+      detail::Com<IDWriteFontFallbackBuilder> builder;
+      if (SUCCEEDED(f2->CreateFontFallbackBuilder(&builder.p)) &&
+          builder.p) {
+        auto vb = *reinterpret_cast<void ***>(builder.p);
+        if (vb)
+          addMappingsHook.install(
+              reinterpret_cast<AddMappingsFn>(
+                  slot(vb, slotBuilderAddMappings)),
+              detourAddMappings);
+      }
+    }
   }
   detail::Com<IDWriteFactory3> f3;
   if (SUCCEEDED(f1.p->QueryInterface(IID_PPV_ARGS(&f3.p))) && f3.p) {
@@ -1059,11 +1081,15 @@ CjkFallbackHit tryCjkFallback(IDWriteFactory *factory,
   return hit;
 }
 
+SRWLOCK fallbackWrapperLock = SRWLOCK_INIT;
+class CjkFontFallback *fallbackWrapperHead = nullptr;
+
 class CjkFontFallback final : public IDWriteFontFallback1 {
   LONG refs = 1;
   detail::Com<IDWriteFactory2> factory;
   detail::Com<IDWriteFontFallback> inner;
   detail::Com<IDWriteFontFallback1> inner1;
+  CjkFontFallback *nextWrapper = nullptr;
 
 public:
   CjkFontFallback(IDWriteFactory2 *owner, IDWriteFontFallback *native) {
@@ -1078,6 +1104,37 @@ public:
                                         reinterpret_cast<void **>(&inner1.p))))
         inner1.p = nullptr;
     }
+    AcquireSRWLockExclusive(&fallbackWrapperLock);
+    nextWrapper = fallbackWrapperHead;
+    fallbackWrapperHead = this;
+    ReleaseSRWLockExclusive(&fallbackWrapperLock);
+  }
+  ~CjkFontFallback() {
+    AcquireSRWLockExclusive(&fallbackWrapperLock);
+    CjkFontFallback **link = &fallbackWrapperHead;
+    while (*link && *link != this)
+      link = &(*link)->nextWrapper;
+    if (*link)
+      *link = nextWrapper;
+    ReleaseSRWLockExclusive(&fallbackWrapperLock);
+  }
+
+  // Translate one of our wrappers back to the native fallback object it
+  // delegates to. Other pointers are returned unchanged.
+  static IDWriteFontFallback *unwrap(IDWriteFontFallback *fallback) {
+    if (!fallback)
+      return fallback;
+    AcquireSRWLockShared(&fallbackWrapperLock);
+    for (CjkFontFallback *w = fallbackWrapperHead; w;
+         w = w->nextWrapper) {
+      if (static_cast<IDWriteFontFallback *>(w) == fallback) {
+        if (w->inner.p)
+          fallback = w->inner.p;
+        break;
+      }
+    }
+    ReleaseSRWLockShared(&fallbackWrapperLock);
+    return fallback;
   }
 
   HRESULT STDMETHODCALLTYPE QueryInterface(REFIID iid, void **out) override {
@@ -1191,6 +1248,13 @@ HRESULT STDMETHODCALLTYPE detourGetSystemFontFallback(
     }
   }
   return hr;
+}
+
+HRESULT STDMETHODCALLTYPE detourAddMappings(IDWriteFontFallbackBuilder *self,
+                                            IDWriteFontFallback *fallback) {
+  if (!addMappingsHook.original)
+    return E_FAIL;
+  return addMappingsHook.original(self, CjkFontFallback::unwrap(fallback));
 }
 } // namespace
 

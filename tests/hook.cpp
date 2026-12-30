@@ -862,6 +862,27 @@ int wmain(int argc, wchar_t **argv) try {
     std::wcout << L"dw fallback disabled: mapped=" << baseline.mapped
                << L" family=" << baseline.family << L"\n";
 
+    // Native IDWriteFontFallbackBuilder::AddMappings reads implementation
+    // fields of the fallback it is given; the wrapper returned by
+    // GetSystemFontFallback must be unwrapped before that call.
+    {
+      detail::Com<IDWriteFontFallbackBuilder> builder;
+      CHECK(SUCCEEDED(dw2->CreateFontFallbackBuilder(&builder.p)));
+      CHECK(SUCCEEDED(builder->AddMappings(fallback.p)));
+      if (hasSarasa) {
+        const DWRITE_UNICODE_RANGE range{0x4E00, 0x9FFF};
+        const wchar_t *targets[] = {L"Sarasa UI TC"};
+        CHECK(SUCCEEDED(builder->AddMapping(&range, 1, targets, 1)));
+      }
+      detail::Com<IDWriteFontFallback> built;
+      CHECK(SUCCEEDED(builder->CreateFontFallback(&built.p)));
+      auto mapped = mapLegacy(built.p, cjkText, 0, 4, L"Segoe UI");
+      CHECK(SUCCEEDED(mapped.hr) && mapped.mapped > 0 &&
+            !mapped.family.empty());
+      std::wcout << L"dw fallback builder AddMappings: family="
+                 << mapped.family << L"\n";
+    }
+
     const wchar_t *mixed = L"Hello \u4E2D\u6587\u6D4B\u8BD5 "
                            L"\u65E5\u672C\u8A9E \uD55C\uAD6D\uC5B4 "
                            L"\U0001F600 \uFF21\uFF11\uFF0C\u3002";
