@@ -5,7 +5,7 @@
        every build; UpgradeCode stays stable so FindRelatedProducts can remove
        the previously installed version. -->
   <Product Id="*" UpgradeCode="e659f60c-efa0-4ca8-bdbf-718b41e0ed8a"
-           Name="YeyeType" Manufacturer="YeyeType" Version="0.5.4" Language="1033">
+           Name="YeyeType" Manufacturer="YeyeType" Version="0.5.5" Language="1033">
     <Package InstallerVersion="500" InstallScope="perUser" InstallPrivileges="limited"
              Description="YeyeType for Windows 11 ARM64" Compressed="yes"/>
     <MediaTemplate EmbedCab="yes" CompressionLevel="mszip"/>

@@ -11,7 +11,7 @@ packages/
 # Local agent / diagnostic state
 .workbuddy/
 .memsearch/
-.codex/CURRENT_TASK.md
+/.codex/
 *.log
 *.tmp
 *.bak

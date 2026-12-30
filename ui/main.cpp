@@ -6,7 +6,6 @@
 #include "inject_win.hpp"
 #endif
 #include "loader.hpp"
-#include "menu_text.hpp"
 #include "preview.hpp"
 #include "processes.hpp"
 #include "renderer.hpp"
@@ -35,6 +34,7 @@
 #include <winrt/Windows.UI.h>
 #include <winrt/Windows.UI.ViewManagement.h>
 #include "window_chrome.hpp"
+#include "tray_menu.hpp"
 #include <winrt/Microsoft.UI.Xaml.Input.h>
 #include <winrt/Windows.System.h>
 #include "quick_adjust.hpp"
@@ -846,6 +846,7 @@ struct App : ApplicationT<App, Markup::IXamlMetadataProvider> {
   }
   void reclaimView() {
     if (!inTray || reclaimed || IsWindowVisible(hwnd)) return;
+    if (!trayMenu.isOpen()) releaseMenu();
     reclaimed = true;
     edges.releaseSurfaces();
     for (auto id : {L"Latin", L"Han", L"Small", L"BeforeLatin", L"BeforeHan",
@@ -889,14 +890,64 @@ struct App : ApplicationT<App, Markup::IXamlMetadataProvider> {
     stopSupervisor();
 #endif
     exiting = true;
+    releaseMenu();
     Shell_NotifyIconW(NIM_DELETE, &icon);
     win.Close();
     Exit();
   }
-  std::unique_ptr<yy::MenuText> popup;
-  void menu() {
-    if (popup)
+  yy::tray::Host trayMenu;
+  static constexpr UINT_PTR menuTimer = 91;
+  bool shellV4{};
+  void addTray() {
+    icon.uFlags |= NIF_SHOWTIP;
+    tray = Shell_NotifyIconW(NIM_ADD, &icon);
+    icon.uVersion = NOTIFYICON_VERSION_4;
+    shellV4 = tray && Shell_NotifyIconW(NIM_SETVERSION, &icon);
+  }
+  void releaseMenu() {
+    KillTimer(hwnd, menuTimer);
+    trayMenu.release();
+  }
+  void menuAt(POINT pt) {
+    if (trayMenu.isOpen() || exiting) return;
+    try {
+      std::vector<S> labels;
+      int selected = -1;
+      auto current = key(state.profileName());
+      for (auto const &profile : state.choices) {
+        if (key(profile) == current) selected = int(labels.size());
+        labels.push_back(profileLabel(profile));
+      }
+      bool installed = false;
+#ifdef YY_MACTYPE_X64
+      installed = !macDir.empty();
+#endif
+      auto flyout = yy::tray::makeMenu(labels, selected, state.flag(L"Enabled", true),
+          installed, [this](int id) {
+            // Let WinUI finish Click before showing dialogs or closing windows.
+            root.DispatcherQueue().TryEnqueue([this, strong = get_strong(), id] {
+              if (!exiting) run([&] { handleTrayCommand(id); });
+            });
+          });
+      trayMenu.open(pt, root.RequestedTheme(), flyout, hwnd, tray ? icon.uID : 0,
+                    menuTimer, idleDelay, [this, pt] {
+        trace("Tray flyout attach failed: " + to_string(to_message()));
+        root.DispatcherQueue().TryEnqueue([this, strong = get_strong(), pt] {
+          if (exiting) return;
+          releaseMenu();
+          if (!windowTest) run([&] { systemMenu(pt); });
+        });
+      });
       return;
+    } catch (...) {
+      trace("Tray flyout failed: " + to_string(to_message()));
+      releaseMenu();
+      if (windowTest) throw;
+    }
+    systemMenu(pt);
+  }
+  void systemMenu(POINT pt) {
+    // Retain a plain system menu if a separate XAML window is unavailable.
     HMENU m = CreatePopupMenu(), p = CreatePopupMenu();
     const auto currentProfile = key(state.profileName());
     for (size_t i = 0; i < state.choices.size(); i++)
@@ -917,35 +968,22 @@ struct App : ApplicationT<App, Markup::IXamlMetadataProvider> {
     AppendMenuW(m, MF_SEPARATOR, 0, nullptr);
     AppendMenuW(m, MF_STRING, 3, tr(L"打开 YeyeType"));
     AppendMenuW(m, MF_STRING, 4, tr(L"完全退出"));
-    yy::Client client(state.dir);
-#ifdef YY_MACTYPE_X64
-    if (!state.backend.install.empty()) {
-      popup = std::make_unique<yy::MenuText>(state.active, GetDpiForWindow(hwnd));
-      popup->attach(p);
-      popup->attach(m);
-    } else
-#endif
-    if (client.refresh()) {
-      popup =
-          std::make_unique<yy::MenuText>(client.profile, GetDpiForWindow(hwnd));
-      popup->attach(p);
-      popup->attach(m);
-    }
-    POINT pt{};
-    GetCursorPos(&pt);
     SetForegroundWindow(hwnd);
     int item = TrackPopupMenu(m, TPM_RETURNCMD | TPM_RIGHTBUTTON, pt.x, pt.y, 0,
                               hwnd, nullptr);
     DestroyMenu(m);
-    popup.reset();
+    handleTrayCommand(item);
+  }
+  void handleTrayCommand(int item) {
     if (item >= 100)
       choose(item - 100);
+#ifdef YY_MACTYPE_X64
+    if (item == 2)
+      macWizard();
+#else
     if (item == 1)
       toggle();
     if (item == 2)
-#ifdef YY_MACTYPE_X64
-      run([&] { macWizard(); });
-#else
       restart();
 #endif
     if (item == 3)
@@ -961,21 +999,13 @@ struct App : ApplicationT<App, Markup::IXamlMetadataProvider> {
         !app.state.dirty() && !app.editingName)
       app.run([&] { app.connectMac(); app.sync(); });
 #endif
-    if (app.popup && l) {
-      if (msg == WM_MEASUREITEM &&
-          app.popup->measure(*reinterpret_cast<MEASUREITEMSTRUCT *>(l)))
-        return TRUE;
-      if (msg == WM_DRAWITEM &&
-          app.popup->paint(*reinterpret_cast<DRAWITEMSTRUCT *>(l)))
-        return TRUE;
-    }
     static UINT created = RegisterWindowMessageW(L"TaskbarCreated");
     if (showManagerMessage && msg == showManagerMessage) {
       app.show();
       return 0;
     }
     if (!windowTest && created && msg == created)
-      app.tray = Shell_NotifyIconW(NIM_ADD, &app.icon);
+      app.addTray();
     if (msg == WM_GETMINMAXINFO) {
       auto info = reinterpret_cast<MINMAXINFO *>(l);
       info->ptMinTrackSize = {MulDiv(660, GetDpiForWindow(h), 96),
@@ -990,10 +1020,26 @@ struct App : ApplicationT<App, Markup::IXamlMetadataProvider> {
       return 0;
     }
     if (msg == WM_APP + 1) {
-      if (l == WM_LBUTTONUP)
+      const UINT action = LOWORD(l);
+      if (action == NIN_KEYSELECT || action == WM_LBUTTONUP ||
+          (action == NIN_SELECT && !IsWindowVisible(h)))
         app.show();
-      if (l == WM_RBUTTONUP)
-        app.run([&] { app.menu(); });
+      if (action == WM_CONTEXTMENU || (!app.shellV4 && action == WM_RBUTTONUP)) {
+        // WM_CONTEXTMENU does not guarantee anchor coordinates in wParam.
+        // The shell rectangle works for both keyboard and pointer activation.
+        POINT pt{};
+        NOTIFYICONIDENTIFIER id{sizeof(id), h, app.icon.uID};
+        RECT bounds{};
+        if (SUCCEEDED(Shell_NotifyIconGetRect(&id, &bounds)))
+          pt = {(bounds.left + bounds.right) / 2, bounds.top};
+        else
+          GetCursorPos(&pt);
+        app.run([&] { app.menuAt(pt); }, false);
+      }
+      return 0;
+    }
+    if (msg == WM_TIMER && w == menuTimer) {
+      if (app.trayMenu.expired()) app.run([&] { app.releaseMenu(); }, false);
       return 0;
     }
     if (msg == WM_SETTINGCHANGE || msg == WM_THEMECHANGED || msg == WM_DWMCOMPOSITIONCHANGED)
@@ -2230,6 +2276,7 @@ struct App : ApplicationT<App, Markup::IXamlMetadataProvider> {
       failure();
     }
     exiting = true;
+    releaseMenu();
     win.Close();
     Exit();
   }
@@ -2509,7 +2556,7 @@ struct App : ApplicationT<App, Markup::IXamlMetadataProvider> {
       SendMessageW(hwnd, WM_SETICON, ICON_BIG, (LPARAM)large);
       updateTray();
       if (!windowTest)
-        tray = Shell_NotifyIconW(NIM_ADD, &icon);
+        addTray();
       else
         get<CheckBox>(L"Startup").IsEnabled(false);
       win.Activate();

@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-only
 #include <windows.h>
-#define YY_VERSION 0,5,4,0
-#define YY_VERSION_TEXT "0.5.4"
+#define YY_VERSION 0,5,5,0
+#define YY_VERSION_TEXT "0.5.5"
 101 ICON "YeyeType.ico"
 VS_VERSION_INFO VERSIONINFO
   FILEVERSION YY_VERSION

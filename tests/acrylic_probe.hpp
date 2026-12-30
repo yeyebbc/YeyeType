@@ -3,6 +3,7 @@
 // windows are manipulated. The matte is a non-activating test-owned window.
 #pragma once
 #include "renderer.hpp"
+#include "../ui/locale.hpp"
 #include <chrono>
 #include <iomanip>
 #include <winrt/Microsoft.UI.Xaml.Controls.h>
@@ -117,6 +118,62 @@ inline unsigned at(const yy::Image &image, int x, int y) {
     throw std::runtime_error("Outside client");
   return image.pixels[y * image.width + x] & 0xffffff;
 }
+template <class A>
+void checkTrayMenu(A *app, std::ostream &report) {
+  const HWND host = app->trayMenu.windowHandle();
+  const Controls::MenuFlyout menu = app->trayMenu.flyout();
+  if (!host || host == app->hwnd || !IsWindowVisible(host) || !menu ||
+      !app->trayMenu.isOpen() || !menu.IsOpen())
+    throw std::runtime_error("Tray flyout not open in a second window");
+  const auto items = menu.Items();
+#ifdef YY_MACTYPE_X64
+  constexpr unsigned count = 6;
+#else
+  constexpr unsigned count = 7;
+#endif
+  if (items.Size() != count || !items.GetAt(1).try_as<Controls::MenuFlyoutSeparator>() ||
+      !items.GetAt(count - 3).try_as<Controls::MenuFlyoutSeparator>())
+    throw std::runtime_error("Tray menu grouping");
+  auto profiles = items.GetAt(0).as<Controls::MenuFlyoutSubItem>();
+  if (profiles.Text() != tr(L"配置文件") ||
+      profiles.Items().Size() != app->state.choices.size() ||
+      profiles.IsEnabled() != !app->state.choices.empty())
+    throw std::runtime_error("Tray profile list");
+  for (unsigned i = 0; i < profiles.Items().Size(); ++i) {
+    auto radio = profiles.Items().GetAt(i).as<Controls::RadioMenuFlyoutItem>();
+    const auto &name = app->state.choices.at(i);
+    if (radio.Text() != winrt::hstring(app->profileLabel(name)) ||
+        radio.IsChecked() != (key(name) == key(app->state.profileName())))
+      throw std::runtime_error("Tray profile label or checkmark");
+  }
+  auto command = [&](unsigned i) { return items.GetAt(i).as<Controls::MenuFlyoutItem>(); };
+#ifdef YY_MACTYPE_X64
+  if (command(2).Text() != tr(app->macDir.empty() ? L"下载 MacType" : L"打开向导"))
+    throw std::runtime_error("Tray MacType command");
+#else
+  const bool enabled = app->state.flag(L"Enabled", true);
+  auto toggle = items.GetAt(2).as<Controls::ToggleMenuFlyoutItem>();
+  if (toggle.Text() != tr(L"启用字体渲染") || toggle.IsChecked() != enabled ||
+      command(3).Text() != tr(L"重新启动渲染") || command(3).IsEnabled() != enabled)
+    throw std::runtime_error("Tray render state");
+#endif
+  if (command(count - 2).Text() != tr(L"打开 YeyeType") ||
+      command(count - 1).Text() != tr(L"完全退出"))
+    throw std::runtime_error("Tray commands");
+  report << "profiles=" << profiles.Items().Size();
+  for (unsigned i : {0u, count - 1}) {
+    auto item = items.GetAt(i);
+    if (!item.IsLoaded() || item.ActualWidth() <= 0 || item.ActualHeight() <= 0)
+      throw std::runtime_error("Empty tray menu layout");
+    auto peer = Xaml::Automation::Peers::FrameworkElementAutomationPeer::CreatePeerForElement(item);
+    if (peer) {
+      const auto bounds = peer.GetBoundingRectangle();
+      report << " item" << i << "=" << bounds.X << "," << bounds.Y
+             << " " << bounds.Width << "x" << bounds.Height;
+    }
+  }
+  report << std::endl;
+}
 template <class A> winrt::Windows::Foundation::IAsyncAction probe(A *app) {
   Matte matte(app->hwnd);
   auto root = app->root;
@@ -131,15 +188,117 @@ template <class A> winrt::Windows::Foundation::IAsyncAction probe(A *app) {
   co_await settle();
   const auto scale = root.XamlRoot().RasterizationScale();
   report << "Scale " << scale << std::endl;
-  if (std::filesystem::exists(app->home / L"idle.test")) {
-    auto memory = [&](const char *phase) {
-      PROCESS_MEMORY_COUNTERS_EX m{};
-      if (!K32GetProcessMemoryInfo(GetCurrentProcess(),
-              reinterpret_cast<PROCESS_MEMORY_COUNTERS *>(&m), sizeof(m)))
-        throw std::runtime_error("Memory counters unavailable");
-      report << phase << " working_KiB=" << m.WorkingSetSize / 1024
-             << " private_KiB=" << m.PrivateUsage / 1024 << std::endl;
+  auto memory = [&](const char *phase) {
+    PROCESS_MEMORY_COUNTERS_EX m{};
+    if (!K32GetProcessMemoryInfo(GetCurrentProcess(),
+            reinterpret_cast<PROCESS_MEMORY_COUNTERS *>(&m), sizeof(m)))
+      throw std::runtime_error("Memory counters unavailable");
+    report << phase << " working_KiB=" << m.WorkingSetSize / 1024
+           << " private_KiB=" << m.PrivateUsage / 1024 << std::endl;
+  };
+  const bool idle = std::filesystem::exists(app->home / L"idle.test");
+  if (std::filesystem::exists(app->home / L"tray.test")) {
+    if (app->trayMenu.windowHandle()) throw std::runtime_error("Eager tray host");
+    app->hideToTray();
+    const auto start = GetTickCount64();
+    auto checkHidden = [&] {
+      if (IsWindowVisible(app->hwnd) || !app->inTray || !app->edges.suspended)
+        throw std::runtime_error("Tray menu woke the manager");
     };
+    co_await settle();
+    checkHidden();
+    memory("hidden");
+    MONITORINFO info{sizeof(info)};
+    if (!GetMonitorInfoW(MonitorFromWindow(app->hwnd, MONITOR_DEFAULTTONEAREST), &info))
+      winrt::throw_last_error();
+    auto oldTheme = root.RequestedTheme();
+    for (int i = 0; i < 2; ++i) {
+      root.RequestedTheme(i ? Xaml::ElementTheme::Dark : Xaml::ElementTheme::Light);
+      app->menuAt({info.rcWork.right - 42, info.rcWork.bottom + 12});
+      co_await settle();
+      checkHidden();
+      checkTrayMenu(app, report);
+      memory("menu");
+      HWND popup{};
+      EnumWindows([](HWND h, LPARAM context) -> BOOL {
+        DWORD pid{};
+        GetWindowThreadProcessId(h, &pid);
+        if (pid != GetCurrentProcessId() || !IsWindowVisible(h)) return TRUE;
+        wchar_t type[128]{};
+        GetClassNameW(h, type, 128);
+        if (std::wstring_view(type) != L"Microsoft.UI.Content.PopupWindowSiteBridge") return TRUE;
+        *reinterpret_cast<HWND *>(context) = h;
+        return FALSE;
+      }, reinterpret_cast<LPARAM>(&popup));
+      if (popup) {
+        RECT rect{};
+        GetWindowRect(popup, &rect);
+        report << "popup " << rect.left << "," << rect.top << ".." << rect.right
+               << "," << rect.bottom << " work " << info.rcWork.right << ","
+               << info.rcWork.bottom << std::endl;
+        if (std::filesystem::exists(app->home / L"capture.test")) {
+          yy::Image image(1,1);
+          co_await windowPixels(popup, image);
+          image.bmp(app->home / (i ? L"tray-dark.bmp" : L"tray-light.bmp"));
+        }
+      }
+      co_await settle();
+      if (!i) {
+        namespace Peers = Xaml::Automation::Peers;
+        auto profiles = app->trayMenu.flyout().Items().GetAt(0)
+                            .template as<Controls::MenuFlyoutSubItem>();
+        auto peer = Peers::FrameworkElementAutomationPeer::CreatePeerForElement(profiles);
+        auto expand = peer.GetPattern(Peers::PatternInterface::ExpandCollapse)
+                          .template as<Xaml::Automation::Provider::IExpandCollapseProvider>();
+        expand.Expand();
+        co_await settle();
+        if (!profiles.Items().GetAt(0).IsLoaded())
+          throw std::runtime_error("Tray submenu not visible");
+        checkHidden();
+        report << "submenu expanded" << std::endl;
+        expand.Collapse();
+        co_await settle();
+      }
+      app->trayMenu.dismiss();
+      co_await settle();
+      checkHidden();
+      if (app->trayMenu.isOpen() || IsWindowVisible(app->trayMenu.windowHandle()))
+        throw std::runtime_error("Tray menu remained visible");
+    }
+    root.RequestedTheme(oldTheme);
+    memory("dismissed");
+    if (idle) {
+      while (!app->reclaimed && GetTickCount64() - start < 70000) co_await settle();
+    } else {
+      app->reclaimView();
+    }
+    co_await settle();
+    checkHidden();
+    memory("idle");
+    if (!app->reclaimed || app->trayMenu.windowHandle() || app->trayMenu.flyout())
+      throw std::runtime_error("Tray host retained after reclaim");
+    report << "reclaim=" << (idle ? "timer" : "forced")
+           << " elapsed_ms=" << GetTickCount64() - start << std::endl;
+    // Recreate after idle and activate the real Open command via UI Automation.
+    app->menuAt({info.rcWork.left + 10, info.rcWork.top + 10});
+    co_await settle();
+    checkHidden();
+    checkTrayMenu(app, report);
+    {
+      namespace Peers = Xaml::Automation::Peers;
+      auto items = app->trayMenu.flyout().Items();
+      auto open = items.GetAt(items.Size() - 2);
+      auto peer = Peers::FrameworkElementAutomationPeer::CreatePeerForElement(open);
+      peer.GetPattern(Peers::PatternInterface::Invoke)
+          .template as<Xaml::Automation::Provider::IInvokeProvider>().Invoke();
+    }
+    co_await settle();
+    if (!IsWindowVisible(app->hwnd) || app->inTray || app->edges.suspended)
+      throw std::runtime_error("Manager did not restore");
+    report << "PASS" << std::endl;
+    co_return;
+  }
+  if (idle) {
     nav.SelectedItem(nav.MenuItems().GetAt(2));
     co_await settle();
     nav.SelectedItem(nav.MenuItems().GetAt(1));
